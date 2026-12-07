@@ -826,6 +826,14 @@
     }
   },
   {
+    "name": "Far Cry® Primal",
+    "out": "FCPrimal.exe",
+    "stores": {
+      "epic": "Larkspur",
+      "steam": "371660"
+    }
+  },
+  {
     "name": "FINAL FANTASY VII REMAKE INTERGRADE",
     "out": "FINALFANTASYVIIREMAKEINTERGRADE.exe",
     "stores": {
