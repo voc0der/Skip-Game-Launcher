@@ -2052,6 +2052,14 @@
     }
   },
   {
+    "name": "Watch Dogs 2",
+    "out": "WatchDogs2.exe",
+    "stores": {
+      "epic": "Angelonia",
+      "steam": "447040"
+    }
+  },
+  {
     "name": "Where Winds Meet",
     "out": "WhereWindsMeet.exe",
     "stores": {
