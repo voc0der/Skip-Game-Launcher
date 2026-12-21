@@ -350,8 +350,81 @@ def test_ubisoft_catalog_reads_uplay_id_from_exact_product(resolve_mod, monkeypa
     def read(url):
         return search if "search?" in url else '{"uplayGameID":"1803"}'
 
+    def listed(url):
+        raise AssertionError("the store page already gave the ID")
+
     monkeypatch.setattr(resolve_mod, "read_text_url", read)
+    monkeypatch.setattr(resolve_mod, "read_json_url", listed)
     assert resolve_mod.resolve_ubisoft_id("Far Cry 5")[0] == "1803"
+
+
+# Ubisoft's search still lists these, but each product link now redirects to a
+# www.ubisoft.com page that carries no uplayGameID at all.
+UBISOFT_MIGRATED_SEARCH = '''
+  <a class="thumb-link" href="/us/watch-dogs-2/gold.html"
+     title="Go to product: Watch_Dogs&reg; 2 - Gold Edition"></a>
+  <a class="thumb-link" href="/us/watch-dogs-2/base.html"
+     title="Go to product: Watch Dogs 2"></a>
+  <a class="thumb-link" href="/us/watch-dogs-legion/base.html"
+     title="Go to product: Watch Dogs Legion"></a>
+'''
+
+UBISOFT_ID_LIST = {
+    "Watch_Dogs Franchise": {
+        "2688": "WATCH_DOGS 2",
+        "3353": "Watch Dogs: Legion",
+        "3619": "WATCH_DOGS 2 (Steam)",
+    },
+    "Anno Franchise": {
+        "4553": "Anno 1800 (Uplay)",
+        "4554": "Anno 1800 (Uplay+Steam)",
+        "6245": "Anno 117: Pax Romana (Steam Demo)",
+    },
+}
+
+
+def _migrated_store(resolve_mod, monkeypatch, search, listing):
+    def read(url):
+        return search if "search?" in url else "<html>no launcher id here</html>"
+
+    monkeypatch.setattr(resolve_mod, "read_text_url", read)
+    monkeypatch.setattr(resolve_mod, "read_json_url", lambda url: listing)
+
+
+def test_ubisoft_migrated_product_takes_listed_native_id(resolve_mod, monkeypatch):
+    _migrated_store(resolve_mod, monkeypatch, UBISOFT_MIGRATED_SEARCH, UBISOFT_ID_LIST)
+    app_id, note = resolve_mod.resolve_ubisoft_id("Watch Dogs 2")
+    assert app_id == "2688"
+    assert "community" in note
+
+
+def test_ubisoft_list_accepts_native_client_qualifier(resolve_mod, monkeypatch):
+    search = '<a class="thumb-link" href="/us/anno-1800/x.html" title="Go to product: Anno 1800"></a>'
+    _migrated_store(resolve_mod, monkeypatch, search, UBISOFT_ID_LIST)
+    assert resolve_mod.resolve_ubisoft_id("Anno 1800")[0] == "4553"
+
+
+def test_ubisoft_list_never_offers_a_variant_build(resolve_mod, monkeypatch):
+    """A demo or Steam build's ID would launch the wrong product."""
+    search = (
+        '<a class="thumb-link" href="/us/anno-117/x.html" '
+        'title="Go to product: Anno 117: Pax Romana"></a>'
+    )
+    _migrated_store(resolve_mod, monkeypatch, search, UBISOFT_ID_LIST)
+    assert resolve_mod.resolve_ubisoft_id("Anno 117 : Pax Romana") is None
+
+
+def test_ubisoft_list_needs_an_exact_store_title(resolve_mod, monkeypatch):
+    """Being on the list is not evidence Ubisoft Connect sells the game."""
+    search = '<a class="thumb-link" href="/us/x/x.html" title="Go to product: Watch Dogs 2 - Gold Edition"></a>'
+    _migrated_store(resolve_mod, monkeypatch, search, UBISOFT_ID_LIST)
+    assert resolve_mod.resolve_ubisoft_id("Watch Dogs 2") is None
+
+
+def test_ubisoft_list_with_two_ids_for_one_title_is_ambiguous(resolve_mod, monkeypatch):
+    listing = {"Watch_Dogs Franchise": {"2688": "Watch Dogs 2", "9999": "WATCH_DOGS® 2"}}
+    _migrated_store(resolve_mod, monkeypatch, UBISOFT_MIGRATED_SEARCH, listing)
+    assert resolve_mod.resolve_ubisoft_id("Watch Dogs 2") is None
 
 
 def test_battlenet_catalog_matches_title_not_position(resolve_mod, monkeypatch):
