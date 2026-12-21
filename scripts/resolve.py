@@ -94,6 +94,9 @@ EPIC_CONTENT_URL = "https://store-content.ak.epicgames.com/api/en-US/content/pro
 EPIC_SEARCH_URL = "https://api.egdata.app/search/v2/search?country=US"
 EPIC_HYDRATE_URL = "https://api.egdata.app/catalog/hydrate"
 UBISOFT_SEARCH_URL = "https://store.ubisoft.com/us/search"
+UBISOFT_GAME_IDS_URL = (
+    "https://raw.githubusercontent.com/Haoose/UPLAY_GAME_ID/master/gameids.json"
+)
 BATTLE_NET_CATALOG_URL = (
     "https://raw.githubusercontent.com/playlite-app/playlite/main/"
     "src-tauri/src/data/battle_net_games.json"
@@ -400,8 +403,44 @@ class _UbisoftSearchParser(HTMLParser):
             self.products.append((html.unescape(title[len(prefix):].strip()), href))
 
 
+# A qualifier on a community-list title marks a separate build - "(Steam)",
+# "(RU)", "(Steam Demo)", "(Open Beta)" - whose ID is not the one a Ubisoft
+# Connect purchase launches. These two name the native client build itself.
+_UBISOFT_NATIVE_QUALIFIERS = frozenset({"uplay", "ubisoftconnect"})
+
+
+def ubisoft_listed_ids(name: str) -> set[str]:
+    """Native launch IDs the community Uplay ID list gives for exactly `name`."""
+    payload = read_json_url(UBISOFT_GAME_IDS_URL)
+    target = catalogue_title_key(name)
+    ids: set[str] = set()
+    if not isinstance(payload, dict):
+        return ids
+    # {"<franchise>": {"<launch id>": "<title>", ...}, ...}
+    for franchise in payload.values():
+        if not isinstance(franchise, dict):
+            continue
+        for game_id, title in franchise.items():
+            title = str(title)
+            qualified = re.fullmatch(r"(.*?)\s*\(([^()]*)\)\s*", title)
+            if qualified:
+                if normalise(qualified.group(2)) not in _UBISOFT_NATIVE_QUALIFIERS:
+                    continue
+                title = qualified.group(1)
+            if catalogue_title_key(title) == target:
+                ids.add(str(game_id))
+    return ids
+
+
 def resolve_ubisoft_id(name: str) -> tuple[str, str] | None:
-    """Search Ubisoft's own storefront and read uplayGameID from an exact hit."""
+    """Search Ubisoft's own storefront and read the launch ID for an exact hit.
+
+    The storefront search decides whether Ubisoft Connect sells the title at
+    all. The launch ID comes from the product page while it still carries
+    ``uplayGameID``; Ubisoft is moving products onto www.ubisoft.com, whose
+    pages publish no launcher ID, so a migrated product falls back to the
+    community Uplay ID list - for the exact title only, never a variant.
+    """
     url = UBISOFT_SEARCH_URL + "?" + urllib.parse.urlencode({"q": name})
     parser = _UbisoftSearchParser()
     parser.feed(read_text_url(url))
@@ -412,6 +451,8 @@ def resolve_ubisoft_id(name: str) -> tuple[str, str] | None:
             absolute = urllib.parse.urljoin("https://store.ubisoft.com", href)
             if absolute not in links:
                 links.append(absolute)
+    if not links:
+        return None
 
     ids: set[str] = set()
     for link in links:
@@ -419,6 +460,15 @@ def resolve_ubisoft_id(name: str) -> tuple[str, str] | None:
         ids.update(re.findall(r'"uplayGameID"\s*:\s*"(\d+)"', product))
     if len(ids) == 1:
         return ids.pop(), "exact title match on Ubisoft's store"
+    if ids:
+        return None
+
+    listed = ubisoft_listed_ids(name)
+    if len(listed) == 1:
+        return listed.pop(), (
+            "exact title match on Ubisoft's store, launch ID from the community "
+            "Uplay ID list"
+        )
     return None
 
 
